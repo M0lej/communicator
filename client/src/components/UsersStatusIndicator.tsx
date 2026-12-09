@@ -1,9 +1,9 @@
 import type { ButtonHTMLAttributes } from "react";
-import type { IUserWithStatus } from "../api/users";
+import type { IUser } from "../providers/UserProvider";
 import Avatar from "./Avatar";
 
 interface IProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  user: IUserWithStatus;
+  user: IUser;
 }
 
 export default function UserStatusIndicator({ user, ...props }: IProps) {

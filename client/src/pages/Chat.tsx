@@ -6,8 +6,8 @@ import {
   useState,
   type SubmitEventHandler,
 } from "react";
-import { useUserContext } from "../providers/UserProvider";
-import { type IChat } from "../api/chats";
+import { useUserContext, type IUser } from "../providers/UserProvider";
+import type { Chat } from "../models/chat";
 import {
   getLatestMessages,
   getOlderMessages,
@@ -32,7 +32,6 @@ import type {
 import TextArea from "../components/TextArea";
 import TypingIndicator from "../components/TypingIndicator";
 import { clamp } from "../utilities/clamp";
-import type { IUserWithStatus } from "../api/users";
 
 function isAtBottom(element: HTMLElement | null) {
   return (
@@ -48,7 +47,7 @@ export interface IChatMethodsRef {
 }
 
 interface IChatProps {
-  chat: IChat;
+  chat: Chat;
   isFullscreen: boolean;
   changeFullscreenState: () => void;
   hideChat: () => void;
@@ -56,11 +55,11 @@ interface IChatProps {
 
 const defaultUsername = "Deleted user";
 
-const Chat = forwardRef<IChatMethodsRef, IChatProps>(
+const ChatWindow = forwardRef<IChatMethodsRef, IChatProps>(
   ({ chat, hideChat, isFullscreen, changeFullscreenState }, ref) => {
     const { user } = useUserContext();
 
-    const [otherUser, setOtherUser] = useState<IUserWithStatus | null>(null);
+    const [otherUser, setOtherUser] = useState<IUser | null>(null);
 
     const [messages, setMessages] = useState<IMessage[]>([]);
     const { service: wsService } = useWSContext();
@@ -129,13 +128,13 @@ const Chat = forwardRef<IChatMethodsRef, IChatProps>(
 
     function setOtherUserInfo() {
       if (!user) return;
-      const res: IUserWithStatus | null = Array.isArray(chat.users)
+      const res: IUser | null = Array.isArray(chat.users)
         ? (chat.users.find((otherUser) => otherUser._id !== user._id) ?? null)
         : null;
 
       if (res) {
         setOtherUser(res);
-        setActive(res.status);
+        setActive(res?.status ?? false);
       }
     }
 
@@ -143,10 +142,11 @@ const Chat = forwardRef<IChatMethodsRef, IChatProps>(
       ref,
       () => ({
         receiveNewMessage(data) {
-          if (!chat || data.message.chatId !== chat._id) return;
+          if (!chat.id || data.message.chatId !== chat.id) return;
 
-          shouldScrollAfterIncomingMessageRef.current =
-            isAtBottom(chatRef.current);
+          shouldScrollAfterIncomingMessageRef.current = isAtBottom(
+            chatRef.current,
+          );
           setMessages((currentMessages) =>
             currentMessages.some((message) => message._id === data.message._id)
               ? currentMessages
@@ -154,11 +154,13 @@ const Chat = forwardRef<IChatMethodsRef, IChatProps>(
           );
         },
         receiveNewTypingStatus(data) {
-          if (!chat || data.content.chatId !== chat._id) return;
+          if (!chat.id || data.content.chatId !== chat.id) return;
           if (isTypingRef.current === data.content.content) return;
 
           isTypingRef.current = data.content.content;
-          shouldScrollAfterTypingChangeRef.current = isAtBottom(chatRef.current);
+          shouldScrollAfterTypingChangeRef.current = isAtBottom(
+            chatRef.current,
+          );
           setTyping(data.content.content);
         },
         receiveNewStatus(data) {
@@ -170,11 +172,11 @@ const Chat = forwardRef<IChatMethodsRef, IChatProps>(
     );
 
     async function getMessages(startIndex = 0) {
-      if (!user || !chat) return;
+      if (!user || chat.isDraft) return;
 
       if (startIndex != 0) {
         const fetchedMessages = (
-          (await getOlderMessages(user._id, chat._id, startIndex)) as IMessage[]
+          (await getOlderMessages(user._id, chat.id, startIndex)) as IMessage[]
         ).reverse();
 
         if (fetchedMessages.length == 0) {
@@ -187,7 +189,7 @@ const Chat = forwardRef<IChatMethodsRef, IChatProps>(
         }
       } else {
         const fetchedMessages = (
-          (await getLatestMessages(user._id, chat._id)) as IMessage[]
+          (await getLatestMessages(user._id, chat.id)) as IMessage[]
         ).reverse();
 
         setMessages(fetchedMessages);
@@ -204,30 +206,36 @@ const Chat = forwardRef<IChatMethodsRef, IChatProps>(
       bottomRef.current?.scrollIntoView();
     }
 
-    const sendMessage: SubmitEventHandler<HTMLFormElement> = (event) => {
+    const sendMessage: SubmitEventHandler<HTMLFormElement> = async (event) => {
       event.preventDefault();
+      const form = event.currentTarget;
+      const formData = new FormData(form);
 
-      const formData = new FormData(event.currentTarget);
-
-      const content = formData.get("content");
-
-      if (!wsService || !chat || !otherUser || typeof content !== "string") {
+      if (chat.isDraft && !(await chat.create())) {
+        console.log("Not created");
         return;
       }
 
-      wsService.sendMessage(chat._id, otherUser._id, content);
+      console.log(chat.id);
+      const content = formData.get("content");
 
-      event.currentTarget.reset();
+      if (!wsService || !chat.id || !otherUser || typeof content !== "string") {
+        return;
+      }
+
+      wsService.sendMessage(chat.id, otherUser._id, content);
+
+      form.reset();
     };
 
     function onInputFocus() {
-      if (!wsService || !chat || !otherUser) return;
-      wsService.notifyTyping(chat._id, otherUser._id, true);
+      if (!wsService || !chat.id || !otherUser) return;
+      wsService.notifyTyping(chat.id, otherUser._id, true);
     }
 
     function onInputBlur() {
-      if (!wsService || !chat || !otherUser) return;
-      wsService.notifyTyping(chat._id, otherUser._id, false);
+      if (!wsService || !chat.id || !otherUser) return;
+      wsService.notifyTyping(chat.id, otherUser._id, false);
     }
 
     function addSectionFirstMessageRef(el: HTMLDivElement | null) {
@@ -345,4 +353,4 @@ const Chat = forwardRef<IChatMethodsRef, IChatProps>(
   },
 );
 
-export default Chat;
+export default ChatWindow;

@@ -9,16 +9,7 @@ import {
 import { hashPassword, hashSessionToken, random } from "../lib/encryption";
 import { get } from "lodash";
 import { deleteAvatarFile } from "../lib/avatar";
-
-const isProduction = process.env.NODE_ENV === "production";
-const usernamePattern = /^[A-Za-z0-9_]{3,20}$/;
-const sessionCookieOptions = {
-  httpOnly: true,
-  sameSite: isProduction ? ("none" as const) : ("lax" as const),
-  secure: isProduction,
-  path: "/",
-  maxAge: 5 * 24 * 60 * 60 * 100,
-};
+import { sessionCookieOptions, usernamePattern } from "../config";
 
 export const register = async (req: express.Request, res: express.Response) => {
   let uploadedAvatarFileId: string | undefined;

@@ -15,10 +15,6 @@ interface IUsersSingleResponse {
   data: IUser;
 }
 
-export interface IUserWithStatus extends IUser {
-  status: boolean;
-}
-
 export type UsersResponse = IUsersArrayResponse | IUsersSingleResponse;
 
 export async function users({ request }: { request: Request }) {

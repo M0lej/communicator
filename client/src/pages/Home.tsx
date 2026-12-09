@@ -1,21 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useUserContext } from "../providers/UserProvider";
-import {
-  createChat,
-  getChats,
-  type IChat,
-  type IChatWithTypingInfo,
-} from "../api/chats";
+import { useUserContext, type IUser } from "../providers/UserProvider";
+import { Chat, Chats, type ChatData } from "../models/chat";
 import ChatLink from "../components/ChatLink";
 import { useWSContext } from "../providers/WSProvider";
 import type {
   IWSIncomingActive,
+  IWSIncomingChat,
   IWSIncomingMessage,
   IWSIncomingTyping,
 } from "../api/ws";
-import Chat, { type IChatMethodsRef } from "./Chat";
+import ChatWindow, { type IChatMethodsRef } from "./Chat";
 import { clamp } from "../utilities/clamp";
-import { type IUserWithStatus } from "../api/users";
 
 import { useLocation, useNavigate } from "react-router-dom";
 import ChatLinkSkeleton from "../components/ChatLinkSkeleton";
@@ -25,8 +20,8 @@ import {
 } from "../components/FriendsActivityIndicator";
 
 export default function Home() {
-  const [chats, setChats] = useState<IChatWithTypingInfo[]>([]);
-  const [selectedChat, setSelectedChat] = useState<IChat | null>(null);
+  const [chats, setChats] = useState<Chats>(new Chats());
+  const [selectedChat, setSelectedChat] = useState<Chat | null>(null);
   const selectedChatMethodsRef = useRef<IChatMethodsRef | null>(null);
 
   const homeContainerRef = useRef<HTMLDivElement | null>(null);
@@ -44,20 +39,21 @@ export default function Home() {
   const [isChatsLoading, setIsChatsLoading] = useState(true);
 
   useEffect(() => {
-    const state = location.state as { selectedChat?: IChat } | null;
-    const chat = state?.selectedChat;
+    const state = location.state as { selectedChat?: ChatData } | null;
+    const chatData = state?.selectedChat;
 
-    if (!chat) return;
+    if (!chatData || !user) return;
 
+    const chat = Chat.fromData(user, chatData);
     setSelectedChat(chat);
-    setChats((currentChats) =>
-      currentChats.some((item) => item._id === chat._id)
-        ? currentChats
-        : [...currentChats, { ...chat, isTyping: false }],
+    setChats((chats) =>
+      chats.array.some((ch) => ch.id === chat.id)
+        ? chats
+        : new Chats([...chats.array, chat]),
     );
 
     navigate("/", { replace: true, state: null });
-  }, [location.state, navigate]);
+  }, [location.state, navigate, user]);
 
   useEffect(() => {
     if (!service) {
@@ -82,11 +78,9 @@ export default function Home() {
       setIsChatsLoading(true);
 
       try {
-        const res: IChat[] = await getChats(user._id);
-
-        if (res) {
-          setChats(res.map((chat) => ({ ...chat, isTyping: false })));
-        }
+        const collection = new Chats();
+        const res = await collection.get(user);
+        if (res) setChats(collection);
       } finally {
         setIsChatsLoading(false);
       }
@@ -101,8 +95,11 @@ export default function Home() {
         return;
       }
 
-      const data: IWSIncomingMessage | IWSIncomingTyping | IWSIncomingActive =
-        JSON.parse(event.data);
+      const data:
+        | IWSIncomingMessage
+        | IWSIncomingTyping
+        | IWSIncomingActive
+        | IWSIncomingChat = JSON.parse(event.data);
 
       switch (data.type) {
         case "MESSAGE":
@@ -117,28 +114,48 @@ export default function Home() {
           FriendsActivityIndicatorRef.current?.refreshFriends(data);
           selectedChatMethodsRef.current?.receiveNewStatus(data);
           break;
+        case "NEW_CHAT":
+          updateChats(data);
+          break;
       }
     },
     [user],
   );
 
   function updateChatsLatestMessage(data: IWSIncomingMessage) {
-    setChats((chats) =>
-      chats.map((chat) =>
-        chat._id === data.message.chatId
-          ? { ...chat, latestMessage: data.message }
-          : chat,
-      ),
+    setChats(
+      (chats) =>
+        new Chats(
+          chats.array.map((chat) =>
+            chat.id === data.message.chatId
+              ? chat.withLatestMessage(data.message)
+              : chat,
+          ),
+        ),
     );
   }
 
   function updateChatsIsTypingStatus(data: IWSIncomingTyping) {
+    setChats(
+      (chats) =>
+        new Chats(
+          chats.array.map((chat) =>
+            chat.id === data.content.chatId
+              ? chat.withTypingStatus(data.content.content)
+              : chat,
+          ),
+        ),
+    );
+  }
+
+  function updateChats(data: IWSIncomingChat) {
+    if (!user) return;
+    const newChat = Chat.fromData(user, data.content.content);
+
     setChats((chats) =>
-      chats.map((chat) =>
-        chat._id === data.content.chatId
-          ? { ...chat, isTyping: data.content.content }
-          : chat,
-      ),
+      chats.array.some((chat) => chat.id === newChat.id)
+        ? chats
+        : new Chats([...chats.array, newChat]),
     );
   }
 
@@ -172,30 +189,25 @@ export default function Home() {
     );
   }
 
-  async function openChat(otherUser: IUserWithStatus) {
-    const chatExists = chats.find((chat: IChat) =>
-      chat.users.find((chatUser) => chatUser._id == otherUser._id),
+  async function openChat(otherUser: IUser) {
+    const chatExists = chats.array.find((chat) =>
+      chat.users.some((chatUser) => chatUser._id === otherUser._id),
     );
 
     if (chatExists) {
       setSelectedChat(chatExists);
-    } else {
-      if (!user) {
-        return;
-      }
-
-      const newChat = await createChat(user._id, otherUser._id);
-
-      if (!newChat) {
-        return;
-      }
-
-      updateChatsAndSelect(newChat);
+      return;
     }
+    if (!user) {
+      return;
+    }
+
+    const chat = new Chat(user, otherUser);
+    updateChatsAndSelect(chat);
   }
 
-  function updateChatsAndSelect(newChat: IChatWithTypingInfo) {
-    setChats((chats) => [...chats, newChat]);
+  function updateChatsAndSelect(newChat: Chat) {
+    setChats((chats) => new Chats([...chats.array, newChat]));
     setSelectedChat(newChat);
   }
 
@@ -240,16 +252,16 @@ export default function Home() {
                 />
               ))
             : user &&
-              chats.map((chat) => (
+              chats.array.map((chat) => (
                 <ChatLink
                   chat={chat}
-                  key={chat._id}
-                  selected={selectedChat?._id === chat._id}
+                  key={chat.id ?? `draft-${chat.users[1]?._id}`}
+                  selected={selectedChat?.id === chat.id}
                   className="mx-2 w-[calc(100%-1rem)] rounded-md"
                   onClick={() => setSelectedChat(chat)}
                 />
               ))}
-          {!isChatsLoading && chats.length === 0 && (
+          {!isChatsLoading && chats.array.length === 0 && (
             <p className="px-4 py-4 text-sm text-slate-500">
               No conversations yet. Start a chat with a friend.
             </p>
@@ -283,7 +295,7 @@ export default function Home() {
               onLostPointerCapture={onChatResizeEnd}
             />
           )}
-          <Chat
+          <ChatWindow
             chat={selectedChat}
             ref={selectedChatMethodsRef}
             hideChat={hideChat}

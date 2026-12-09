@@ -1,15 +1,14 @@
-import type { IChatWithTypingInfo } from "../api/chats";
-import { useUserContext } from "../providers/UserProvider";
+import type { Chat } from "../models/chat";
+import { useUserContext, type IUser } from "../providers/UserProvider";
 import type { IMessage } from "../api/messages";
 import type { ButtonHTMLAttributes } from "react";
 import TypingIndicator from "./TypingIndicator";
 import Avatar from "./Avatar";
-import type { IUserWithStatus } from "../api/users";
 
 interface IChatLink extends ButtonHTMLAttributes<HTMLButtonElement> {
-  chat: IChatWithTypingInfo;
+  chat: Chat;
   className?: string;
-  latestMessage?: IMessage;
+  latestMessage?: IMessage | null;
   selected?: boolean;
 }
 
@@ -22,7 +21,7 @@ export default function ChatLink({
 }: IChatLink) {
   const { user } = useUserContext();
 
-  const otherUser: IUserWithStatus | null =
+  const otherUser: IUser | null =
     chat.users.find((chatUser) => chatUser._id != user?._id) ?? null;
   const label = otherUser?.username ?? "Deleted user";
 

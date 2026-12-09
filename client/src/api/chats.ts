@@ -1,17 +1,4 @@
 import { api } from "./client";
-import type { IMessage } from "./messages";
-import type { IUserWithStatus } from "./users";
-
-export interface IChat {
-  _id: string;
-  users: IUserWithStatus[];
-  usersIds: string[];
-  latestMessage: IMessage;
-}
-
-export interface IChatWithTypingInfo extends IChat {
-  isTyping: boolean;
-}
 
 export async function getOlderMessages(
   userId: string,

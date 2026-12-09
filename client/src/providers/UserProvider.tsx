@@ -8,6 +8,7 @@ export interface IUser {
   sentFriendRequests: string[];
   pendingFriendRequests: string[];
   friends: string[];
+  status?: boolean
 }
 
 const UserContext = createContext<{

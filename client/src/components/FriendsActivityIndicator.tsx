@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
-import { getFriends, type IUserWithStatus } from "../api/users";
-import { useUserContext } from "../providers/UserProvider";
+import { getFriends } from "../api/users";
+import { useUserContext, type IUser } from "../providers/UserProvider";
 import UserStatusIndicator from "./UsersStatusIndicator";
 import UserStatusIndicatorSkeleton from "./UserStatusIndicatorSkeleton";
 import type { IWSIncomingActive } from "../api/ws";
@@ -10,13 +10,13 @@ export interface FriendsActivityIndicatorHandle {
 }
 
 interface FriendsActivityIndicatorProps {
-  onClick: (friend: IUserWithStatus) => void;
+  onClick: (friend: IUser) => void;
 }
 
 export const FriendsActivityIndicator = forwardRef(
   ({ onClick }: FriendsActivityIndicatorProps, ref) => {
     const { user } = useUserContext();
-    const [friends, setFriends] = useState<IUserWithStatus[]>([]);
+    const [friends, setFriends] = useState<IUser[]>([]);
     const [isFriendsLoading, setIsFriendsLoading] = useState(true);
     const [hasFriendsError, setHasFriendsError] = useState(false);
 
@@ -45,13 +45,13 @@ export const FriendsActivityIndicator = forwardRef(
     }, [user]);
 
     function refreshFriends(data: IWSIncomingActive) {
-      const friendUserWithStatus: IUserWithStatus = {
+      const friendUserWithStatus: IUser = {
         ...data.content.sender,
         status: data.content.content,
       };
       setFriends((users) =>
         users
-          .map((friendUser: IUserWithStatus) => {
+          .map((friendUser: IUser) => {
             if (friendUser._id === friendUserWithStatus._id) {
               return friendUserWithStatus;
             } else {

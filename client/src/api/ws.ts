@@ -1,6 +1,7 @@
 import type { IUser } from "../providers/UserProvider";
 import type { IMessage } from "./messages";
 import { API_BASE_URL } from "./client";
+import type { ChatData } from "../models/chat";
 
 export interface IWSIncomingMessage {
   type: "MESSAGE";
@@ -22,6 +23,14 @@ export interface IWSIncomingActive {
     receiver: string;
     sender: IUser;
     content: boolean;
+  };
+}
+
+export interface IWSIncomingChat {
+  type: "NEW_CHAT";
+  content: {
+    receiver: string;
+    content: ChatData;
   };
 }
 
@@ -54,7 +63,7 @@ export class WSService {
   sendMessage(chatId: string, receiver: string, content: string) {
     if (!chatId || !receiver || !content) return;
 
-    if (this._ws && this._ws.readyState === WebSocket.OPEN) {
+    if (this.isReady()) {
       this._ws.send(
         JSON.stringify({
           type: "MESSAGE",
@@ -69,7 +78,7 @@ export class WSService {
   }
 
   notifyTyping(chatId: string, receiver: string, content: boolean) {
-    if (this._ws && this._ws.readyState === WebSocket.OPEN) {
+    if (this.isReady()) {
       this._ws.send(
         JSON.stringify({
           type: "TYPING",
@@ -81,6 +90,10 @@ export class WSService {
         }),
       );
     }
+  }
+
+  isReady() {
+    return this._ws && this._ws.readyState === WebSocket.OPEN;
   }
 
   closeConnection() {
